@@ -161,6 +161,15 @@ async function totallyCleanUpThing(thingName) {
     )
   }
 
+  await deleteThingCompletely(userId, thingName)
+}
+
+/**
+ * Undiscovers the thing's devices from Alexa (best effort), then removes the thing's
+ * certificate and the thing itself from AWS IoT. Does NOT touch any DynamoDB records.
+ * Must run while the user's TOKEN record still exists (needed for the Alexa undiscovery).
+ */
+export async function deleteThingCompletely(userId: string, thingName: string) {
   const devices = await getDevicesOfThing(userId, thingName)
   console.log('devices::', devices.length)
 
@@ -176,17 +185,21 @@ async function totallyCleanUpThing(thingName) {
   const principalArn = await getThingPrincipal(thingName)
   console.log('principalArn::', principalArn)
 
-  console.log(`detaching ${process.env.VSH_IOT_POLICY} from certificate...`)
-  await detachPolicy(principalArn)
+  if (principalArn) {
+    console.log(`detaching ${process.env.VSH_IOT_POLICY} from certificate...`)
+    await detachPolicy(principalArn)
 
-  console.log('updating certificate to INACTIVE...')
-  await updateCertificateToInactive(principalArn)
+    console.log('updating certificate to INACTIVE...')
+    await updateCertificateToInactive(principalArn)
 
-  console.log('detaching thing from certificate...')
-  await detachThingPrincipal(thingName, principalArn)
+    console.log('detaching thing from certificate...')
+    await detachThingPrincipal(thingName, principalArn)
 
-  console.log('deleting certificate...')
-  await deleteCertificate(principalArn)
+    console.log('deleting certificate...')
+    await deleteCertificate(principalArn)
+  } else {
+    console.log('no principal attached, skipping certificate cleanup')
+  }
 
   console.log('deleting thing...')
   await deleteThing(thingName)
@@ -218,4 +231,31 @@ export const cleanup = async function (event, context) {
     thingsDeleted,
     thingsNotDeleted,
   }
+}
+
+/**
+ * Finds all things carrying the given userId attribute via fleet indexing. This also
+ * catches things without any device records (which getThingsOfUser() cannot see).
+ */
+export async function findThingsOfUserInIndex(
+  userId: string
+): Promise<string[]> {
+  const thingNames: string[] = []
+  let nextToken: string | undefined
+
+  do {
+    const data = await iot
+      .searchIndex({
+        queryString: `attributes.userId:"${userId.replace(/"/g, '\\"')}"`,
+        maxResults: 100,
+        nextToken,
+      })
+      .promise()
+    for (const thing of data.things ?? []) {
+      if (thing.thingName) thingNames.push(thing.thingName)
+    }
+    nextToken = data.nextToken
+  } while (nextToken)
+
+  return thingNames
 }

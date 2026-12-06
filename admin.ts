@@ -7,6 +7,11 @@ import { proactivelyRediscoverAllDevices } from './helper'
 import { publish } from './mqtt'
 import { switchToPlan } from './subscription'
 import { PlanName } from './Plan'
+import {
+  ActiveSubscriptionError,
+  deleteUser,
+  UserNotFoundError,
+} from './deleteUser'
 
 logger()
 
@@ -368,6 +373,25 @@ app.post('/user/:userId/restartThings', async function (req, res) {
 app.post('/user/:userId/switchToPlan/:planName', async function (req, res) {
   await switchToPlan(req.params.userId, req.params.planName as PlanName)
   res.send({ result: 'ok' })
+})
+
+app.delete('/user/:userId', async function (req, res) {
+  try {
+    const result = await deleteUser(req.params.userId)
+    res.send({ result: 'ok', ...result })
+  } catch (err) {
+    console.log(err)
+    if (err instanceof UserNotFoundError) {
+      return res.status(404).send({ error: 'user not found' })
+    }
+    if (err instanceof ActiveSubscriptionError) {
+      return res.status(409).send({
+        error: 'active subscription',
+        subscriptions: err.subscriptions,
+      })
+    }
+    res.status(500).send(err instanceof Error ? err.message : String(err))
+  }
 })
 
 app.post('/thing/:thingName/blockUser', async function (req, res) {

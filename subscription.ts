@@ -237,3 +237,58 @@ async function hasActivePaddleSubscription(paddleCustomerId: string) {
 
   return firstPage.length > 0
 }
+
+// Subscription states that still (or may again) lead to the customer being billed.
+// Deleting a user's data while any of these exist would leave a paying customer
+// without an account, so data deletion must be refused.
+const BLOCKING_STRIPE_STATUSES: Stripe.Subscription.Status[] = [
+  'active',
+  'trialing',
+  'past_due',
+  'unpaid',
+  'incomplete',
+]
+const BLOCKING_PADDLE_STATUSES = [
+  'active',
+  'trialing',
+  'past_due',
+  'paused',
+] as const
+
+/**
+ * Returns a human-readable list of subscriptions that prevent deleting the user's data
+ * (empty = deletion allowed). Provider errors are NOT caught on purpose: if we cannot
+ * determine the subscription state, deletion must fail closed.
+ */
+export async function getBlockingSubscriptions({
+  stripeCustomerId,
+  paddleCustomerId,
+}: {
+  stripeCustomerId?: string
+  paddleCustomerId?: string
+}): Promise<string[]> {
+  const blocking: string[] = []
+
+  if (stripeCustomerId) {
+    for await (const sub of stripe.subscriptions.list({
+      customer: stripeCustomerId,
+      status: 'all',
+      limit: 100,
+    })) {
+      if (BLOCKING_STRIPE_STATUSES.includes(sub.status)) {
+        blocking.push(`stripe:${sub.id} (${sub.status})`)
+      }
+    }
+  }
+
+  if (paddleCustomerId) {
+    for await (const sub of paddle.subscriptions.list({
+      customerId: [paddleCustomerId],
+      status: [...BLOCKING_PADDLE_STATUSES],
+    })) {
+      blocking.push(`paddle:${sub.id} (${sub.status})`)
+    }
+  }
+
+  return blocking
+}

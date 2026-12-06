@@ -421,3 +421,56 @@ export async function getThingsOfUser(userId: string) {
 
   return [...devices.reduce((acc, curr) => acc.add(curr.thingId), things)]
 }
+
+/**
+ * Deletes ALL records of a user (devices, TOKEN record, ...). The TOKEN record is deleted
+ * last, so that a partially failed run leaves the user discoverable and can be retried.
+ * Returns the number of deleted records.
+ */
+export async function deleteAllUserData(userId: string): Promise<number> {
+  const keys: { PK: string; SK: string }[] = []
+  let ExclusiveStartKey: AWS.DynamoDB.DocumentClient.Key | undefined
+
+  do {
+    const data = await docClient
+      .query({
+        TableName: 'VSH',
+        KeyConditionExpression: 'PK = :pk',
+        ExpressionAttributeValues: { ':pk': `USER#${userId}` },
+        ProjectionExpression: 'PK, SK',
+        ExclusiveStartKey,
+      })
+      .promise()
+    keys.push(...(data.Items as { PK: string; SK: string }[]))
+    ExclusiveStartKey = data.LastEvaluatedKey
+  } while (ExclusiveStartKey)
+
+  const nonTokenKeys = keys.filter((key) => key.SK !== 'TOKEN')
+  const tokenKeys = keys.filter((key) => key.SK === 'TOKEN')
+
+  await batchDelete(nonTokenKeys)
+  await batchDelete(tokenKeys)
+
+  return keys.length
+}
+
+async function batchDelete(keys: { PK: string; SK: string }[]) {
+  for (let i = 0; i < keys.length; i += 25) {
+    let requestItems: AWS.DynamoDB.DocumentClient.BatchWriteItemRequestMap = {
+      VSH: keys.slice(i, i + 25).map((Key) => ({ DeleteRequest: { Key } })),
+    }
+
+    for (let attempt = 0; Object.keys(requestItems).length > 0; attempt++) {
+      if (attempt >= 8) {
+        throw new Error('batchDelete: giving up on unprocessed items')
+      }
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 50 * 2 ** attempt))
+      }
+      const result = await docClient
+        .batchWrite({ RequestItems: requestItems })
+        .promise()
+      requestItems = result.UnprocessedItems ?? {}
+    }
+  }
+}
