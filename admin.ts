@@ -2,7 +2,12 @@ import * as serverless from 'serverless-http'
 import * as express from 'express'
 import './initLogger'
 import AWS = require('aws-sdk')
-import { getDevicesOfUser, getThingsOfUser, getUserRecord } from './db'
+import {
+  getDevicesOfUser,
+  getThingsOfUser,
+  getUserRecord,
+  isUserNotFoundError,
+} from './db'
 import { proactivelyRediscoverAllDevices } from './helper'
 import { publish } from './mqtt'
 import { switchToPlan } from './subscription'
@@ -349,7 +354,10 @@ app.get('/user/:userId/info', async function (req, res) {
     })
   } catch (err) {
     console.log(err)
-    res.status(500).send(err.message)
+    if (isUserNotFoundError(err)) {
+      return res.status(404).send({ error: 'user not found' })
+    }
+    res.status(500).send(err instanceof Error ? err.message : String(err))
   }
 })
 

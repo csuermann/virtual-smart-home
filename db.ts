@@ -157,6 +157,14 @@ export function updateUserRecord(partialUser: PartialUserRecord): Promise<any> {
   })
 }
 
+// getUserRecord() rejects with a plain string (not an Error) when the user has no TOKEN
+// record. Many callers rely on that, so use isUserNotFoundError() to detect the case.
+const USER_NOT_FOUND_PREFIX = 'no token record found for user'
+
+export function isUserNotFoundError(e: unknown): boolean {
+  return typeof e === 'string' && e.startsWith(USER_NOT_FOUND_PREFIX)
+}
+
 export async function getUserRecord(
   userId: string,
   refreshAccessToken: boolean = true
@@ -177,7 +185,7 @@ export async function getUserRecord(
         if (data.Item) {
           return resolve(data.Item)
         } else {
-          return reject(`no token record found for user ${userId}`)
+          return reject(`${USER_NOT_FOUND_PREFIX} ${userId}`)
         }
       }
     })

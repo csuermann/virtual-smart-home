@@ -1,5 +1,10 @@
 import AWS = require('aws-sdk')
-import { deleteAllUserData, getThingsOfUser, getUserRecord } from './db'
+import {
+  deleteAllUserData,
+  getThingsOfUser,
+  getUserRecord,
+  isUserNotFoundError,
+} from './db'
 import { deleteThingCompletely, findThingsOfUserInIndex } from './cleanup'
 import { publish } from './mqtt'
 import { getBlockingSubscriptions } from './subscription'
@@ -31,8 +36,8 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
     //never refresh the Amazon token here: a failing refresh must not block deletion
     userRecord = await getUserRecord(userId, false)
   } catch (e) {
-    if (typeof e === 'string' && e.startsWith('no token record found')) {
-      throw new UserNotFoundError(e)
+    if (isUserNotFoundError(e)) {
+      throw new UserNotFoundError(e as string)
     }
     throw e
   }
