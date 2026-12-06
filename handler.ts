@@ -1,6 +1,6 @@
 import 'source-map-support/register'
 import * as log from 'log'
-import * as logger from 'log-aws-lambda'
+import './initLogger'
 import * as crypto from 'crypto'
 import {
   extractAccessTokenFromEvent,
@@ -28,8 +28,6 @@ import { Device } from './Device'
 import { publish } from './mqtt'
 import { isAllowedClientVersion, isFeatureSupportedByClient } from './version'
 import { deleteDevicePropsFromCache } from './cache'
-
-logger()
 
 function minifyDirectiveEvent(event) {
   const result = {

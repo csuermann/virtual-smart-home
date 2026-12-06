@@ -1,6 +1,6 @@
 import * as serverless from 'serverless-http'
 import * as express from 'express'
-import * as logger from 'log-aws-lambda'
+import './initLogger'
 import AWS = require('aws-sdk')
 import { getDevicesOfUser, getThingsOfUser, getUserRecord } from './db'
 import { proactivelyRediscoverAllDevices } from './helper'
@@ -12,8 +12,6 @@ import {
   deleteUser,
   UserNotFoundError,
 } from './deleteUser'
-
-logger()
 
 AWS.config.update({ region: process.env.VSH_IOT_REGION })
 
